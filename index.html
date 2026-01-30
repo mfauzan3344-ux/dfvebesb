@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PROJECT FAUZAN - QR Scan</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #121212; color: white; text-align: center; padding: 20px; }
+        #reader { width: 100%; max-width: 450px; margin: auto; border: 4px solid #3498db; border-radius: 15px; overflow: hidden; background: black; min-height: 300px; }
+        #reader video { transform: scaleX(1) !important; }
+        #result { margin-top: 20px; padding: 15px; border-radius: 10px; font-weight: bold; min-height: 50px; max-width: 450px; margin: auto; }
+        .scanning { background: #2c3e50; }
+        .success { background: #27ae60; }
+        .error { background: #c0392b; }
+        .processing { background: #f39c12; }
+        .controls { margin-top: 15px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+        .btn-group { display: flex; gap: 10px; }
+        button, label { padding: 12px 20px; font-size: 14px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        .btn-switch { background-color: #3498db; color: white; }
+        .btn-upload { background-color: #9b59b6; color: white; }
+        #qr-input-file { display: none; }
+    </style>
+</head>
+<body>
+
+    <h2>Scan QR Kehadiran</h2>
+    <div id="reader"></div>
+    
+    <div class="controls">
+        <div class="btn-group">
+            <button class="btn-switch" onclick="switchCamera()">🔄 Ganti Kamera</button>
+            <label for="qr-input-file" class="btn-upload">📁 Upload Gambar</label>
+        </div>
+        <input type="file" id="qr-input-file" accept="image/*">
+    </div>
+
+    <div id="result" class="scanning">Meminta Izin Kamera...</div>
+
+    <script>
+        const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxezBuzK4DSZBVnyWfyxppSxElh2SKI3A6LxsOSy1t525FRw3ynFieV0xe0Qn2zX-MP/exec"; 
+        let isProcessing = false;
+        let html5QrCode;
+        let currentFacingMode = "environment"; 
+
+        function processData(decodedText) {
+            if (isProcessing) return;
+            isProcessing = true;
+            
+            const resultDiv = document.getElementById("result");
+            const dataArray = decodedText.split(",");
+            const payload = { 
+                id: dataArray[0] ? dataArray[0].trim() : "N/A", 
+                nama: dataArray[1] ? dataArray[1].trim() : "Tanpa Nama" 
+            };
+
+            resultDiv.className = "processing";
+            resultDiv.innerHTML = `Mengirim: ${payload.nama}...`;
+
+            fetch(SCRIPT_URL, {
+                method: "POST",
+                mode: "no-cors",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            }).then(() => {
+                resultDiv.className = "success";
+                resultDiv.innerHTML = `✅ BERHASIL: ${payload.nama} tercatat!`;
+                setTimeout(resetScanner, 3000);
+            }).catch(() => {
+                resultDiv.className = "error";
+                resultDiv.innerHTML = "❌ Gagal Terhubung ke Server";
+                setTimeout(resetScanner, 3000);
+            });
+        }
+
+        function resetScanner() {
+            isProcessing = false;
+            document.getElementById("result").className = "scanning";
+            document.getElementById("result").innerHTML = "Siap Memindai...";
+        }
+
+        function startCamera(mode) {
+            if (html5QrCode) {
+                html5QrCode.stop().then(() => {
+                    initScanner(mode);
+                }).catch(() => initScanner(mode));
+            } else {
+                initScanner(mode);
+            }
+        }
+
+        function initScanner(mode) {
+            html5QrCode = new Html5Qrcode("reader");
+            const config = { fps: 15, qrbox: { width: 250, height: 250 } };
+            
+            html5QrCode.start({ facingMode: mode }, config, processData)
+            .then(() => {
+                document.getElementById("result").innerHTML = "Siap Memindai...";
+            })
+            .catch(err => {
+                document.getElementById("result").className = "error";
+                document.getElementById("result").innerHTML = "❌ Akses Kamera Gagal. Pastikan HTTPS aktif dan Izin diberikan.";
+                console.error(err);
+            });
+        }
+
+        async function switchCamera() {
+            currentFacingMode = (currentFacingMode === "environment") ? "user" : "environment";
+            startCamera(currentFacingMode);
+        }
+
+        document.getElementById('qr-input-file').addEventListener('change', e => {
+            if (e.target.files.length === 0) return;
+            const imageFile = e.target.files[0];
+            const resultDiv = document.getElementById("result");
+            resultDiv.innerHTML = "Memproses Gambar...";
+
+            const fileScanner = new Html5Qrcode("reader");
+            fileScanner.scanFile(imageFile, true)
+                .then(decodedText => processData(decodedText))
+                .catch(() => {
+                    resultDiv.className = "error";
+                    resultDiv.innerHTML = "❌ QR Tidak Terdeteksi di Gambar";
+                    setTimeout(resetScanner, 3000);
+                });
+        });
+
+        // Delay sedikit start kamera untuk memastikan DOM siap
+        window.onload = () => setTimeout(() => startCamera(currentFacingMode), 500);
+    </script>
+</body>
+</html>
